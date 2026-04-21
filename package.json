@@ -1,0 +1,11 @@
+{
+  "name": "loom-video-downloader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local web app for downloading public Loom videos with signed HLS manifests.",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs"
+  }
+}

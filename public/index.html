@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Loom Video Downloader</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <p class="eyebrow">Local Utility</p>
+        <h1>Loom Video Downloader</h1>
+        <p class="hero-copy">
+          Paste a public Loom share link, keep the signed HLS tokens intact, and save an MP4 on this machine.
+        </p>
+      </section>
+
+      <section class="panel panel-form">
+        <form id="download-form">
+          <label class="field">
+            <span>Public Loom URL</span>
+            <input
+              id="share-url"
+              name="shareUrl"
+              type="url"
+              placeholder="https://www.loom.com/share/..."
+              required
+            >
+          </label>
+
+          <div class="field-grid">
+            <label class="field">
+              <span>Output file name</span>
+              <input
+                id="file-name"
+                name="fileName"
+                type="text"
+                placeholder="Optional. Example: onboarding-call.mp4"
+              >
+            </label>
+
+            <label class="field">
+              <span>Output directory</span>
+              <input
+                id="output-dir"
+                name="outputDir"
+                type="text"
+                placeholder="~/Downloads/loom-videos"
+              >
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="submit-button" type="submit">Download video</button>
+            <p class="inline-note">Works only for public Loom pages where downloading is enabled.</p>
+          </div>
+        </form>
+      </section>
+
+      <section class="grid">
+        <article class="panel status-panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Job Status</p>
+              <h2>Current run</h2>
+            </div>
+            <span id="status-pill" class="status-pill idle">Idle</span>
+          </div>
+
+          <dl class="status-list">
+            <div>
+              <dt>Output path</dt>
+              <dd id="output-path">Waiting for a new run.</dd>
+            </div>
+            <div>
+              <dt>Saved size</dt>
+              <dd id="file-size">-</dd>
+            </div>
+            <div>
+              <dt>Download link</dt>
+              <dd>
+                <a id="download-link" href="#" hidden>Download completed MP4</a>
+                <span id="download-placeholder">Available after a successful run.</span>
+              </dd>
+            </div>
+          </dl>
+
+          <p id="error-message" class="error-message" hidden></p>
+        </article>
+
+        <article class="panel tips-panel">
+          <p class="eyebrow">How It Works</p>
+          <h2>What this app does</h2>
+          <ul>
+            <li>Reads the public Loom page and extracts the signed HLS manifest.</li>
+            <li>Rewrites nested playlists locally so `ffmpeg` can access every signed segment.</li>
+            <li>Muxes the result into a single MP4 and saves it to your machine.</li>
+          </ul>
+        </article>
+      </section>
+
+      <section class="panel log-panel">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">Execution Log</p>
+            <h2>Live output</h2>
+          </div>
+        </div>
+        <pre id="log-output">Waiting for a new job.</pre>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
