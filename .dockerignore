@@ -1,0 +1,6 @@
+.git
+node_modules
+downloads
+tmp
+*.log
+.DS_Store

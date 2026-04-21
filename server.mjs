@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -15,10 +16,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const publicDir = path.join(__dirname, 'public');
 
-const host = process.env.HOST ?? '127.0.0.1';
+const bindHost = process.env.HOST ?? '0.0.0.0';
 const port = Number(process.env.PORT ?? 4318);
+const storageMode = normalizeStorageMode(process.env.STORAGE_MODE ?? (process.env.RENDER ? 'ephemeral' : 'local'));
+const localOutputDir = getDefaultOutputDir();
+const ephemeralOutputDir = path.join(os.tmpdir(), 'loom-video-output');
+const ephemeralRetentionMs = parseDurationMs(process.env.DOWNLOAD_RETENTION_MS, 30 * 60 * 1000);
+const jobMetadataRetentionMs = parseDurationMs(process.env.JOB_METADATA_RETENTION_MS, 12 * 60 * 60 * 1000);
 
 const jobs = new Map();
+const cleanupTimers = new Map();
 
 const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
@@ -71,16 +78,30 @@ function summarizeJob(job) {
     id: job.id,
     status: job.status,
     shareUrl: job.shareUrl,
-    outputDir: job.outputDir,
+    storageMode: job.storageMode,
+    outputDir: job.storageMode === 'local' ? job.outputDir : null,
     fileName: job.fileName,
-    outputPath: job.outputPath ?? null,
+    outputPath: getVisibleOutputPath(job),
     fileSizeBytes: job.fileSizeBytes ?? null,
     createdAt: job.createdAt,
     startedAt: job.startedAt ?? null,
     completedAt: job.completedAt ?? null,
+    expiresAt: job.expiresAt ?? null,
     error: job.error ?? null,
     logs: job.logs,
   };
+}
+
+function getVisibleOutputPath(job) {
+  if (!job.outputPath) {
+    return null;
+  }
+
+  if (job.storageMode === 'local') {
+    return job.outputPath;
+  }
+
+  return 'Temporary browser download on the server';
 }
 
 function addJobLog(job, message) {
@@ -112,12 +133,60 @@ async function executeJob(job) {
     job.fileSizeBytes = result.fileSizeBytes;
     job.fileName = result.fileName;
     job.completedAt = new Date().toISOString();
-    addJobLog(job, `Saved MP4 to ${result.outputPath}`);
+
+    if (job.storageMode === 'ephemeral') {
+      job.expiresAt = new Date(Date.now() + ephemeralRetentionMs).toISOString();
+      addJobLog(job, `Temporary browser download ready until ${job.expiresAt}.`);
+      scheduleCleanup(job.id, ephemeralRetentionMs, true);
+    } else {
+      addJobLog(job, `Saved MP4 to ${result.outputPath}`);
+      scheduleCleanup(job.id, jobMetadataRetentionMs, false);
+    }
   } catch (error) {
     job.status = 'failed';
     job.completedAt = new Date().toISOString();
     job.error = error instanceof Error ? error.message : 'Unknown error';
     addJobLog(job, `Job failed: ${job.error}`);
+    scheduleCleanup(job.id, Math.min(jobMetadataRetentionMs, 60 * 60 * 1000), false);
+  }
+}
+
+function scheduleCleanup(jobId, delayMs, removeOutputFile) {
+  clearCleanup(jobId);
+
+  const timer = setTimeout(() => {
+    void cleanupJob(jobId, { removeOutputFile });
+  }, delayMs);
+
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+
+  cleanupTimers.set(jobId, timer);
+}
+
+function clearCleanup(jobId) {
+  const timer = cleanupTimers.get(jobId);
+
+  if (timer) {
+    clearTimeout(timer);
+    cleanupTimers.delete(jobId);
+  }
+}
+
+async function cleanupJob(jobId, { removeOutputFile }) {
+  clearCleanup(jobId);
+
+  const job = jobs.get(jobId);
+
+  if (!job) {
+    return;
+  }
+
+  jobs.delete(jobId);
+
+  if (removeOutputFile && job.outputPath) {
+    await fsp.rm(job.outputPath, { force: true });
   }
 }
 
@@ -125,16 +194,20 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/health') {
     sendJson(res, 200, {
       ok: true,
-      host,
+      bindHost,
       port,
-      defaultOutputDir: getDefaultOutputDir(),
+      storageMode,
+      defaultOutputDir: storageMode === 'local' ? localOutputDir : null,
     });
     return true;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/config') {
     sendJson(res, 200, {
-      defaultOutputDir: getDefaultOutputDir(),
+      storageMode,
+      outputDirEditable: storageMode === 'local',
+      defaultOutputDir: storageMode === 'local' ? localOutputDir : null,
+      downloadRetentionMs: storageMode === 'ephemeral' ? ephemeralRetentionMs : null,
     });
     return true;
   }
@@ -152,7 +225,7 @@ async function handleApi(req, res, url) {
     }
 
     const shareUrl = String(body.shareUrl ?? '').trim();
-    const outputDir = String(body.outputDir ?? '').trim() || getDefaultOutputDir();
+    const requestedOutputDir = String(body.outputDir ?? '').trim();
     const fileName = String(body.fileName ?? '').trim();
 
     try {
@@ -164,14 +237,24 @@ async function handleApi(req, res, url) {
       return true;
     }
 
+    const outputDir =
+      storageMode === 'local'
+        ? requestedOutputDir || localOutputDir
+        : ephemeralOutputDir;
+
     const job = {
       id: randomUUID(),
       status: 'queued',
       shareUrl,
+      storageMode,
       outputDir,
       fileName,
       createdAt: new Date().toISOString(),
       logs: [],
+      outputPath: null,
+      fileSizeBytes: null,
+      expiresAt: null,
+      error: null,
     };
 
     jobs.set(job.id, job);
@@ -189,7 +272,7 @@ async function handleApi(req, res, url) {
     const job = jobs.get(jobStatusMatch[1]);
 
     if (!job) {
-      sendJson(res, 404, { error: 'Job not found.' });
+      sendJson(res, 404, { error: 'Job not found or the temporary file has expired.' });
       return true;
     }
 
@@ -203,7 +286,7 @@ async function handleApi(req, res, url) {
     const job = jobs.get(jobFileMatch[1]);
 
     if (!job) {
-      sendJson(res, 404, { error: 'Job not found.' });
+      sendJson(res, 404, { error: 'Job not found or the temporary file has expired.' });
       return true;
     }
 
@@ -214,11 +297,14 @@ async function handleApi(req, res, url) {
 
     try {
       const stats = await fsp.stat(job.outputPath);
+      addJobLog(job, 'Browser download requested.');
+
       res.writeHead(200, {
         'Content-Type': 'video/mp4',
         'Content-Disposition': `attachment; filename="${path.basename(job.outputPath)}"`,
         'Content-Length': stats.size,
       });
+
       fs.createReadStream(job.outputPath).pipe(res);
     } catch {
       sendJson(res, 404, { error: 'Output file is no longer available.' });
@@ -261,7 +347,7 @@ async function serveStatic(res, url) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? `${host}:${port}`}`);
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? `127.0.0.1:${port}`}`);
 
   try {
     const handled = await handleApi(req, res, url);
@@ -281,6 +367,21 @@ server.on('error', (error) => {
   process.exit(1);
 });
 
-server.listen(port, host, () => {
-  console.log(`Loom downloader running at http://${host}:${port}`);
+server.listen(port, bindHost, () => {
+  const previewHost = bindHost === '0.0.0.0' ? '127.0.0.1' : bindHost;
+  console.log(`Loom downloader running at http://${previewHost}:${port}`);
 });
+
+function normalizeStorageMode(value) {
+  return String(value).trim().toLowerCase() === 'ephemeral' ? 'ephemeral' : 'local';
+}
+
+function parseDurationMs(value, fallback) {
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+
+  return parsed;
+}

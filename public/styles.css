@@ -99,6 +99,17 @@ h2 {
   margin-bottom: 20px;
 }
 
+.mode-note {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(11, 93, 74, 0.08);
+  border: 1px solid rgba(11, 93, 74, 0.16);
+  color: var(--brand-deep);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
 .field {
   display: block;
 }

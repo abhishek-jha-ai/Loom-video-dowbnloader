@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: loom-video-downloader
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
+      - key: STORAGE_MODE
+        value: ephemeral
+      - key: DOWNLOAD_RETENTION_MS
+        value: 1800000

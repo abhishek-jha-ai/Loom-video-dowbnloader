@@ -9,14 +9,15 @@
   <body>
     <main class="shell">
       <section class="hero">
-        <p class="eyebrow">Local Utility</p>
+        <p class="eyebrow">Browser Utility</p>
         <h1>Loom Video Downloader</h1>
         <p class="hero-copy">
-          Paste a public Loom share link, keep the signed HLS tokens intact, and save an MP4 on this machine.
+          Paste a public Loom share link, keep the signed HLS tokens intact, and turn the session into a usable MP4.
         </p>
       </section>
 
       <section class="panel panel-form">
+        <p id="mode-note" class="mode-note">Loading run mode...</p>
         <form id="download-form">
           <label class="field">
             <span>Public Loom URL</span>
@@ -40,7 +41,7 @@
               >
             </label>
 
-            <label class="field">
+            <label id="output-dir-field" class="field">
               <span>Output directory</span>
               <input
                 id="output-dir"
@@ -78,6 +79,10 @@
               <dd id="file-size">-</dd>
             </div>
             <div>
+              <dt>Availability</dt>
+              <dd id="expires-at">Depends on the active mode.</dd>
+            </div>
+            <div>
               <dt>Download link</dt>
               <dd>
                 <a id="download-link" href="#" hidden>Download completed MP4</a>
@@ -95,7 +100,7 @@
           <ul>
             <li>Reads the public Loom page and extracts the signed HLS manifest.</li>
             <li>Rewrites nested playlists locally so `ffmpeg` can access every signed segment.</li>
-            <li>Muxes the result into a single MP4 and saves it to your machine.</li>
+            <li>Muxes the result into a single MP4 and exposes it as a browser download.</li>
           </ul>
         </article>
       </section>
