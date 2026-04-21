@@ -2,6 +2,10 @@
 
 Web app for downloading a public Loom recording to MP4.
 
+## Hosted App
+
+Live URL: https://loom-video-downloader-llgw.onrender.com/
+
 ## Requirements
 
 - Node.js 20+
